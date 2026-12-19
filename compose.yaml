@@ -1,0 +1,66 @@
+services:
+  app:
+    image: nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:${APP_PORT:-18080}:80"
+    volumes:
+      - ./site:/usr/share/nginx/html:ro
+    logging:
+      options:
+        max-size: "2m"
+        max-file: "2"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    networks: [labnet]
+  
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    command: ["--config.file=/config/blackbox.yml"]
+    volumes:
+      - ./monitoring/blackbox.yml:/config/blackbox.yml:ro
+    ports:
+      - "127.0.0.1:${BLACKBOX_PORT:-19115}:9115"
+    networks: [labnet]
+  
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=24h
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:${PROM_PORT:-19090}:9090"
+    depends_on: [blackbox, alertmanager]
+    networks: [labnet]
+  
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:${ALERT_PORT:-19093}:9093"
+    networks: [labnet]
+  
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set_GRAFANA_PASSWORD_in_.env}
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-13000}:3000"
+    depends_on: [prometheus]
+    networks: [labnet]
+
+volumes:
+  grafana_data:
+networks:
+  labnet:
